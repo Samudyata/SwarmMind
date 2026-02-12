@@ -116,24 +116,27 @@ WAREHOUSE STATE:
 CONVERSATION SO FAR:
 {self.get_conversation_history()}
 
-INSTRUCTIONS:
-1. Decide what to say to coordinate with your team
-2. Choose an action based on your capabilities and the current situation
-3. Be concise - this is robot-to-robot communication
-4. If the goal seems complete, say so
+WORKFLOW - The team must follow this pipeline:
+1. Picker: move_to an item on the shelf → pick it → move_to packing_station → place at packing_station
+2. Packer: wait for item at packing_station → pick it from packing_station → place at packing_station (packed)
+3. Transport: move_to packing_station → pick packed item → move_to shipping_zone → place at shipping_zone
+4. Repeat for all items until all are in shipping_zone
+
+RULES:
+- You MUST take a meaningful action each turn (prefer move_to/pick/place over wait)
+- Only use "wait" if you truly cannot do anything yet
+- To pick an item, first move_to it, then pick it on your next turn
+- To place an item, first move_to the target zone, then place it
+- Be concise - 1 sentence max
 
 Respond ONLY with valid JSON (no markdown):
 {{
-    "message": "Your brief message to teammates (1-2 sentences max)",
+    "message": "Brief message to teammates",
     "action": "move_to" | "pick" | "place" | "wait",
     "target": "item_id or zone_id or null"
 }}
 
-Actions you can take:
-- "move_to": Move to an item or zone
-- "pick": Pick up an item (must be at item location)
-- "place": Place held item at current location
-- "wait": Wait for other robots"""
+Valid targets: red_cube, blue_cube, green_cube, packing_station, shipping_zone"""
 
         if self.client:
             try:
@@ -167,28 +170,65 @@ Actions you can take:
         return self._mock_response(robot)
 
     def _mock_response(self, robot: RobotAgent) -> Message:
-        """Generate mock response for testing"""
+        """Generate mock response for testing — follows the full pick→pack→ship pipeline"""
+        # Full pipeline over 9 rounds (3 per item cycle):
+        # Round 0: Picker moves to red_cube, Packer waits, Transport waits
+        # Round 1: Picker picks red_cube, Packer moves to packing, Transport waits
+        # Round 2: Picker moves to packing, Packer waits at packing, Transport moves to packing
+        # Round 3: Picker places at packing, Packer picks red_cube, Transport waits
+        # Round 4: Picker moves to blue_cube, Packer places at packing, Transport picks red_cube
+        # Round 5: Picker picks blue_cube, Packer waits, Transport moves to shipping
+        # Round 6: Picker moves to packing, Packer waits, Transport places at shipping
+        # Round 7+: Continue with remaining items...
         mock_messages = {
             "picker": [
-                ("I'll grab the red cube first. Moving to it now.", "move_to", "red_cube"),
-                ("Red cube acquired. Heading to packing station.", "move_to", "packing_station"),
-                ("Placing red cube at packing station for Packer.", "place", "packing_station"),
+                ("Moving to red cube on the shelf.", "move_to", "red_cube"),
+                ("Picking up the red cube.", "pick", "red_cube"),
+                ("Heading to packing station with red cube.", "move_to", "packing_station"),
+                ("Placing red cube at packing station.", "place", "packing_station"),
+                ("Moving to blue cube next.", "move_to", "blue_cube"),
+                ("Picking up blue cube.", "pick", "blue_cube"),
+                ("Taking blue cube to packing station.", "move_to", "packing_station"),
+                ("Placing blue cube at packing.", "place", "packing_station"),
+                ("Moving to green cube.", "move_to", "green_cube"),
+                ("Picking up green cube.", "pick", "green_cube"),
+                ("Taking green cube to packing.", "move_to", "packing_station"),
+                ("Placing green cube at packing.", "place", "packing_station"),
             ],
             "packer": [
-                ("Ready to receive items. Waiting at packing station.", "wait", None),
-                ("Got the red cube. Packing it now.", "pick", "red_cube"),
-                ("Red cube packed. Transport, it's ready for shipping.", "place", "packing_station"),
+                ("Waiting at packing station for items.", "wait", None),
+                ("Moving to packing station.", "move_to", "packing_station"),
+                ("Ready to receive at packing station.", "wait", None),
+                ("Picking up red cube for packing.", "pick", "red_cube"),
+                ("Red cube packed. Placing for transport.", "place", "packing_station"),
+                ("Waiting for next item.", "wait", None),
+                ("Waiting for blue cube delivery.", "wait", None),
+                ("Picking up blue cube for packing.", "pick", "blue_cube"),
+                ("Blue cube packed. Ready for transport.", "place", "packing_station"),
+                ("Waiting for green cube.", "wait", None),
+                ("Picking up green cube.", "pick", "green_cube"),
+                ("Green cube packed.", "place", "packing_station"),
             ],
             "transport": [
-                ("Standing by at shipping zone.", "wait", None),
-                ("Moving to packing station to collect packed items.", "move_to", "packing_station"),
-                ("Packed items collected. Delivering to shipping zone.", "move_to", "shipping_zone"),
+                ("Standing by for packed items.", "wait", None),
+                ("Waiting for packing to finish.", "wait", None),
+                ("Moving to packing station.", "move_to", "packing_station"),
+                ("Waiting for packed item.", "wait", None),
+                ("Picking up packed red cube.", "pick", "red_cube"),
+                ("Delivering red cube to shipping zone.", "move_to", "shipping_zone"),
+                ("Placing red cube in shipping zone.", "place", "shipping_zone"),
+                ("Moving back to packing station.", "move_to", "packing_station"),
+                ("Picking up packed blue cube.", "pick", "blue_cube"),
+                ("Delivering blue cube to shipping.", "move_to", "shipping_zone"),
+                ("Placing blue cube in shipping zone.", "place", "shipping_zone"),
+                ("Moving back for green cube.", "move_to", "packing_station"),
             ]
         }
 
-        round_idx = self.state.round_number % 3
+        # Use conversation count per robot to track progress
+        robot_msg_count = sum(1 for m in self.state.conversation if m.robot_id == robot.id)
         messages = mock_messages.get(robot.id, [("Working on it.", "wait", None)])
-        msg_data = messages[min(round_idx, len(messages) - 1)]
+        msg_data = messages[min(robot_msg_count, len(messages) - 1)]
 
         return Message(
             robot_id=robot.id,
@@ -206,24 +246,25 @@ Actions you can take:
         if not robot:
             return
 
-        TABLE_HEIGHT = 0.25
         TABLE_TOP = 0.281  # Table surface + half cube height
+        GROUND = 0.0       # Robots move on the ground
+        FRONT_Z = 0.35     # Robots stand in front of tables (table edge is at z=0.21)
 
         if action.action == ActionType.MOVE_TO:
             target = action.target
-            # Get target position — robots move at table height
+            # Get target position — robots move on the ground IN FRONT of tables
             if target in self.world.items:
                 pos = self.world.items[target]["position"]
-                robot.position = (pos[0], TABLE_HEIGHT, pos[2])
+                robot.position = (pos[0], GROUND, FRONT_Z)
             elif target in self.world.zones:
                 pos = self.world.zones[target]["position"]
-                robot.position = (pos[0], TABLE_HEIGHT, pos[2])
+                robot.position = (pos[0], GROUND, FRONT_Z)
             robot.status = RobotStatus.MOVING
-            # Move held item with robot (above robot at table level)
+            # Held item stays with robot (visual attachment handled by frontend)
             if robot.held_item and robot.held_item in self.world.items:
                 self.world.items[robot.held_item]["position"] = [
                     robot.position[0],
-                    TABLE_TOP + 0.1,  # Above robot on table
+                    TABLE_TOP,  # Item at table height while carried
                     robot.position[2]
                 ]
 
@@ -231,10 +272,10 @@ Actions you can take:
             target = action.target
             if target in self.world.items:
                 self.world.items[target]["status"] = "held"
-                # Move item to robot's position (slightly above robot)
+                # Item position will be driven by frontend arm animation
                 self.world.items[target]["position"] = [
                     robot.position[0],
-                    TABLE_TOP + 0.1,  # Above robot
+                    TABLE_TOP,
                     robot.position[2]
                 ]
                 robot.held_item = target
@@ -246,7 +287,7 @@ Actions you can take:
                 if target_zone in self.world.zones:
                     self.world.zones[target_zone]["items"].append(robot.held_item)
                     self.world.items[robot.held_item]["status"] = f"in_{target_zone}"
-                    # Move item to zone table surface
+                    # Place item on zone table surface
                     zone_pos = self.world.zones[target_zone]["position"]
                     num_items = len(self.world.zones[target_zone]["items"])
                     self.world.items[robot.held_item]["position"] = [
@@ -261,22 +302,18 @@ Actions you can take:
             robot.status = RobotStatus.WAITING
 
     def check_goal_completion(self) -> bool:
-        """Check if the goal has been achieved"""
-        # Check 1: Items in shipping zone
+        """Check if the goal has been achieved — ONLY based on actual item positions"""
+        # Only complete when at least 1 item reaches shipping zone
         shipping = self.world.zones.get("shipping_zone", {})
         items_shipped = len(shipping.get("items", []))
         total_items = len(self.world.items)
 
-        if items_shipped >= total_items:
+        if items_shipped >= total_items and total_items > 0:
             return True
 
-        # Check 2: Look for completion signals in recent messages
-        if len(self.state.conversation) >= 3:
-            recent_msgs = [m.text.lower() for m in self.state.conversation[-5:]]
-            completion_signals = ["complete", "done", "finished", "all items", "goal achieved", "mission accomplished"]
-            for msg in recent_msgs:
-                if any(signal in msg for signal in completion_signals):
-                    return True
+        # Partial completion: at least one item shipped after enough rounds
+        if items_shipped > 0 and self.state.round_number >= 8:
+            return True
 
         return False
 
@@ -328,7 +365,7 @@ Actions you can take:
                 yield message
 
             # Small delay between messages for effect
-            await asyncio.sleep(0.5)
+            await asyncio.sleep(0.2)
 
             # Check if we've done a full round
             if self.current_turn_index == 0:

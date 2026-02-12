@@ -140,7 +140,7 @@ async def swarm_websocket(websocket: WebSocket):
                     })
 
                     # Run negotiation
-                    async for robot_message in negotiation_engine.run_full_negotiation(max_rounds=12):
+                    async for robot_message in negotiation_engine.run_full_negotiation(max_rounds=15):
                         # Send dialogue message
                         await websocket.send_json({
                             "type": "dialogue",
@@ -160,8 +160,8 @@ async def swarm_websocket(websocket: WebSocket):
                             "data": negotiation_engine.get_state()
                         })
 
-                        # Pause for visual effect
-                        await asyncio.sleep(1.0)
+                        # Brief pause for visual effect
+                        await asyncio.sleep(0.3)
 
                     # Send completion message
                     await websocket.send_json({

@@ -8,6 +8,11 @@ const API_BASE = window.location.hostname === 'localhost' && window.location.por
 
 const WS_BASE = API_BASE.replace('http', 'ws') || `ws://${window.location.host}`;
 
+// Constants
+const TABLE_HEIGHT = 0.25;
+const TABLE_TOP = TABLE_HEIGHT + 0.015 + 0.016; // table surface + half cube height
+const ROBOT_SCALE = 1.7;
+
 /**
  * Enhanced Multi-Robot 3D Visualization
  */
@@ -26,6 +31,9 @@ class SwarmVisualizer {
         this.clock = new THREE.Clock();
         this.controls = null;
 
+        // Track which items are held by which robots (for visual attachment)
+        this.heldItems = {}; // robotId -> itemId
+
         this.init();
     }
 
@@ -41,8 +49,8 @@ class SwarmVisualizer {
         const width = this.container.clientWidth;
         const height = this.container.clientHeight;
         this.camera = new THREE.PerspectiveCamera(55, width / height, 0.1, 1000);
-        this.camera.position.set(0.6, 0.9, 1.3);
-        this.camera.lookAt(0.6, 0.2, 0);
+        this.camera.position.set(0.6, 0.7, 1.3);
+        this.camera.lookAt(0.6, 0.15, 0.15);
 
         // Renderer with better quality
         this.renderer = new THREE.WebGLRenderer({
@@ -66,7 +74,7 @@ class SwarmVisualizer {
             this.controls.minDistance = 0.5;
             this.controls.maxDistance = 3;
             this.controls.maxPolarAngle = Math.PI / 2.1;
-            this.controls.target.set(0.6, 0.2, 0);
+            this.controls.target.set(0.6, 0.15, 0.15);
         }
 
         // Lights
@@ -188,7 +196,6 @@ class SwarmVisualizer {
 
     createTable(x, y, z, label, labelColor) {
         const group = new THREE.Group();
-        const TABLE_HEIGHT = 0.25;
 
         // Table frame - modern metal look
         const frameMat = new THREE.MeshStandardMaterial({
@@ -290,20 +297,20 @@ class SwarmVisualizer {
     }
 
     createRobots() {
-        // TABLE_HEIGHT = 0.25, so robots sit at y=0.25 (base on table surface level)
-        const TABLE_HEIGHT = 0.25;
+        // Robots on the GROUND (y=0), tall enough to reach table height
+        // Robots stand IN FRONT of their respective tables (z=0.35, outside table edge at z=0.21)
         const robotConfigs = {
-            picker: { color: 0xff6600, emissive: 0xff3300, position: { x: 0.05, y: TABLE_HEIGHT, z: -0.15 }, label: 'PICKER' },
-            packer: { color: 0x3366ff, emissive: 0x1133ff, position: { x: 0.05, y: TABLE_HEIGHT, z: 0.0 }, label: 'PACKER' },
-            transport: { color: 0x33cc33, emissive: 0x11aa11, position: { x: 0.05, y: TABLE_HEIGHT, z: 0.15 }, label: 'TRANSPORT' }
+            picker: { color: 0xff6600, emissive: 0xff3300, position: { x: 0.2, y: 0, z: 0.35 }, label: 'PICKER' },
+            packer: { color: 0x3366ff, emissive: 0x1133ff, position: { x: 0.6, y: 0, z: 0.35 }, label: 'PACKER' },
+            transport: { color: 0x33cc33, emissive: 0x11aa11, position: { x: 1.0, y: 0, z: 0.35 }, label: 'TRANSPORT' }
         };
 
         for (const [id, config] of Object.entries(robotConfigs)) {
             const robot = this.createRobot(config.color, config.emissive, config.label);
             robot.position.set(config.position.x, config.position.y, config.position.z);
-            robot.scale.set(1.5, 1.5, 1.5); // Make robots bigger
+            robot.scale.set(ROBOT_SCALE, ROBOT_SCALE, ROBOT_SCALE);
             robot.userData.id = id;
-            robot.userData.baseY = TABLE_HEIGHT; // Store base Y for animations
+            robot.userData.baseY = 0;
             this.robots[id] = robot;
             this.scene.add(robot);
         }
@@ -312,7 +319,8 @@ class SwarmVisualizer {
     createRobot(color, emissiveColor, label) {
         const group = new THREE.Group();
 
-        // Modern robot design
+        // Robot is taller now so arm reaches table height from ground
+        // At scale 1.7: arm at local y=0.15 → world y = 0.255 ≈ table height
         const mainMat = new THREE.MeshStandardMaterial({
             color: 0x2a2a3a,
             metalness: 0.7,
@@ -328,7 +336,7 @@ class SwarmVisualizer {
         });
 
         // Base platform with wheels
-        const baseGeom = new THREE.CylinderGeometry(0.045, 0.05, 0.02, 16);
+        const baseGeom = new THREE.CylinderGeometry(0.04, 0.045, 0.02, 16);
         const base = new THREE.Mesh(baseGeom, mainMat);
         base.position.y = 0.01;
         base.castShadow = true;
@@ -337,94 +345,106 @@ class SwarmVisualizer {
         // Wheel indicators
         const wheelMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, metalness: 0.9, roughness: 0.2 });
         for (let i = 0; i < 4; i++) {
-            const wheelGeom = new THREE.CylinderGeometry(0.012, 0.012, 0.008, 8);
+            const wheelGeom = new THREE.CylinderGeometry(0.01, 0.01, 0.008, 8);
             const wheel = new THREE.Mesh(wheelGeom, wheelMat);
             wheel.rotation.z = Math.PI / 2;
             const angle = (i / 4) * Math.PI * 2;
-            wheel.position.set(Math.cos(angle) * 0.035, 0.005, Math.sin(angle) * 0.035);
+            wheel.position.set(Math.cos(angle) * 0.032, 0.005, Math.sin(angle) * 0.032);
             group.add(wheel);
         }
 
-        // Main body - cylindrical with taper
-        const bodyGeom = new THREE.CylinderGeometry(0.032, 0.04, 0.08, 16);
+        // Main body - TALLER cylindrical column (was 0.08 high, now 0.12)
+        const bodyGeom = new THREE.CylinderGeometry(0.028, 0.036, 0.12, 16);
         const body = new THREE.Mesh(bodyGeom, mainMat);
-        body.position.y = 0.06;
+        body.position.y = 0.08; // center of 0.12 high cylinder, base at 0.02
         body.castShadow = true;
         group.add(body);
 
-        // Accent ring
-        const ringGeom = new THREE.TorusGeometry(0.036, 0.004, 8, 32);
+        // Accent ring at mid-body
+        const ringGeom = new THREE.TorusGeometry(0.032, 0.003, 8, 32);
         const ring = new THREE.Mesh(ringGeom, accentMat);
         ring.rotation.x = Math.PI / 2;
-        ring.position.y = 0.05;
+        ring.position.y = 0.07;
         group.add(ring);
 
+        // Upper body / shoulder section
+        const upperBodyGeom = new THREE.CylinderGeometry(0.022, 0.028, 0.04, 16);
+        const upperBody = new THREE.Mesh(upperBodyGeom, mainMat);
+        upperBody.position.y = 0.16;
+        upperBody.castShadow = true;
+        group.add(upperBody);
+
         // Head/sensor dome
-        const headGeom = new THREE.SphereGeometry(0.025, 16, 16, 0, Math.PI * 2, 0, Math.PI / 2);
+        const headGeom = new THREE.SphereGeometry(0.02, 16, 16, 0, Math.PI * 2, 0, Math.PI / 2);
         const head = new THREE.Mesh(headGeom, mainMat);
-        head.position.y = 0.1;
+        head.position.y = 0.18;
         head.castShadow = true;
         group.add(head);
 
         // Eye/sensor
-        const eyeGeom = new THREE.SphereGeometry(0.012, 16, 16);
+        const eyeGeom = new THREE.SphereGeometry(0.009, 16, 16);
         const eyeMat = new THREE.MeshStandardMaterial({
             color: color,
             emissive: color,
             emissiveIntensity: 0.8
         });
         const eye = new THREE.Mesh(eyeGeom, eyeMat);
-        eye.position.set(0.018, 0.095, 0);
+        eye.position.set(0.015, 0.175, 0);
         group.add(eye);
 
-        // Robot arm
+        // Robot arm - extends in -z direction (toward the table behind the robot)
+        // The arm pivots via rotation.x to reach up/down toward table surface
         const armGroup = new THREE.Group();
 
         // Shoulder joint
-        const shoulderGeom = new THREE.SphereGeometry(0.01, 8, 8);
+        const shoulderGeom = new THREE.SphereGeometry(0.008, 8, 8);
         const shoulder = new THREE.Mesh(shoulderGeom, mainMat);
         armGroup.add(shoulder);
 
-        // Upper arm
-        const upperArmGeom = new THREE.BoxGeometry(0.04, 0.008, 0.008);
+        // Upper arm — extends in -z (toward table)
+        const upperArmGeom = new THREE.BoxGeometry(0.007, 0.007, 0.035);
         const upperArm = new THREE.Mesh(upperArmGeom, accentMat);
-        upperArm.position.x = 0.025;
+        upperArm.position.z = -0.022;
         armGroup.add(upperArm);
 
         // Elbow joint
-        const elbowGeom = new THREE.SphereGeometry(0.006, 8, 8);
+        const elbowGeom = new THREE.SphereGeometry(0.005, 8, 8);
         const elbow = new THREE.Mesh(elbowGeom, mainMat);
-        elbow.position.x = 0.05;
+        elbow.position.z = -0.042;
         armGroup.add(elbow);
 
         // Lower arm/gripper
-        const lowerArmGeom = new THREE.BoxGeometry(0.025, 0.006, 0.006);
+        const lowerArmGeom = new THREE.BoxGeometry(0.005, 0.005, 0.022);
         const lowerArm = new THREE.Mesh(lowerArmGeom, mainMat);
-        lowerArm.position.set(0.065, 0, 0);
+        lowerArm.position.set(0, 0, -0.055);
         armGroup.add(lowerArm);
 
         // Gripper fingers
         const fingerMat = new THREE.MeshStandardMaterial({ color: 0x505060, metalness: 0.8, roughness: 0.2 });
+        const fingers = [];
         for (let i = -1; i <= 1; i += 2) {
-            const fingerGeom = new THREE.BoxGeometry(0.012, 0.003, 0.003);
+            const fingerGeom = new THREE.BoxGeometry(0.003, 0.003, 0.01);
             const finger = new THREE.Mesh(fingerGeom, fingerMat);
-            finger.position.set(0.082, 0, i * 0.006);
+            finger.position.set(i * 0.005, 0, -0.07);
             armGroup.add(finger);
+            fingers.push(finger);
         }
 
-        armGroup.position.set(0.04, 0.07, 0);
+        // Arm at shoulder height (local y=0.15, at scale 1.7 → 0.255 world ≈ table level)
+        armGroup.position.set(0, 0.15, -0.01);
         group.add(armGroup);
 
         // Status indicator light
-        const indicatorGeom = new THREE.SphereGeometry(0.005, 8, 8);
+        const indicatorGeom = new THREE.SphereGeometry(0.004, 8, 8);
         const indicatorMat = new THREE.MeshBasicMaterial({ color: 0x00ff00 });
         const indicator = new THREE.Mesh(indicatorGeom, indicatorMat);
-        indicator.position.set(-0.02, 0.11, 0);
+        indicator.position.set(-0.015, 0.19, 0);
         group.add(indicator);
 
         // Store references for animation
         group.userData = {
             arm: armGroup,
+            fingers,
             eye,
             indicator,
             indicatorMat,
@@ -432,15 +452,19 @@ class SwarmVisualizer {
             label,
             accentMat,
             isHighlighted: false,
-            bobOffset: Math.random() * Math.PI * 2
+            bobOffset: Math.random() * Math.PI * 2,
+            // Arm animation state
+            armState: 'idle',        // 'idle' | 'reaching' | 'carrying' | 'placing'
+            armTargetZ: 0,           // target rotation.z for arm
+            armAnimStart: 0,         // animation start time
+            heldItemId: null         // item currently held visually
         };
 
         return group;
     }
 
     createItems() {
-        // Items sit on the first table (Items Shelf at x=0.2), TABLE_HEIGHT=0.25 + half cube
-        const TABLE_TOP = 0.25 + 0.015 + 0.016; // table height + half table thickness + half cube
+        // Items sit on the first table (Items Shelf at x=0.2)
         const itemConfigs = {
             red_cube: { color: 0xff4444, position: { x: 0.15, y: TABLE_TOP, z: -0.1 } },
             blue_cube: { color: 0x4466ff, position: { x: 0.20, y: TABLE_TOP, z: 0.0 } },
@@ -450,7 +474,7 @@ class SwarmVisualizer {
         for (const [id, config] of Object.entries(itemConfigs)) {
             const group = new THREE.Group();
 
-            // Main cube with rounded edges effect (using multiple geometries)
+            // Main cube
             const size = 0.032;
             const geom = new THREE.BoxGeometry(size, size, size);
             const mat = new THREE.MeshStandardMaterial({
@@ -477,7 +501,7 @@ class SwarmVisualizer {
             group.add(glow);
 
             group.position.set(config.position.x, config.position.y, config.position.z);
-            group.userData = { color: config.color, originalY: config.position.y };
+            group.userData = { color: config.color, originalY: config.position.y, isHeld: false };
             this.items[id] = group;
             this.scene.add(group);
         }
@@ -485,10 +509,10 @@ class SwarmVisualizer {
 
     createZones() {
         // Zones are on top of packing table (x=0.6) and shipping table (x=1.0)
-        const TABLE_TOP = 0.25 + 0.008; // Table height + slight offset above surface
+        const zoneTop = TABLE_HEIGHT + 0.008;
         const zoneConfigs = {
-            packing_station: { color: 0xffaa00, position: { x: 0.6, y: TABLE_TOP, z: 0 }, label: 'PACKING' },
-            shipping_zone: { color: 0x00aaff, position: { x: 1.0, y: TABLE_TOP, z: 0 }, label: 'SHIPPING' }
+            packing_station: { color: 0xffaa00, position: { x: 0.6, y: zoneTop, z: 0 }, label: 'PACKING' },
+            shipping_zone: { color: 0x00aaff, position: { x: 1.0, y: zoneTop, z: 0 }, label: 'SHIPPING' }
         };
 
         for (const [id, config] of Object.entries(zoneConfigs)) {
@@ -537,25 +561,31 @@ class SwarmVisualizer {
         }
     }
 
+    // ---- Robot position (on ground) ----
+
     updateRobotPosition(robotId, position, animate = true) {
         const robot = this.robots[robotId];
         if (!robot) return;
 
-        const TABLE_HEIGHT = 0.25;
         const targetX = position[0];
         const targetZ = position[2];
 
+        // Skip position update if robot is very close (avoid micro-jitter from state updates)
+        const dx = targetX - robot.position.x;
+        const dz = targetZ - robot.position.z;
+        if (Math.abs(dx) < 0.01 && Math.abs(dz) < 0.01) return;
+
         if (animate) {
-            this.animateRobotTo(robot, targetX, TABLE_HEIGHT, targetZ);
+            this.animateRobotTo(robot, targetX, 0, targetZ);
         } else {
-            robot.position.set(targetX, TABLE_HEIGHT, targetZ);
+            robot.position.set(targetX, 0, targetZ);
         }
     }
 
     animateRobotTo(robot, targetX, targetY, targetZ, duration = 800) {
         const startX = robot.position.x;
         const startZ = robot.position.z;
-        const baseY = targetY; // Table height
+        const baseY = 0; // Ground level
         const startTime = Date.now();
 
         // Calculate direction for robot rotation
@@ -565,50 +595,108 @@ class SwarmVisualizer {
             robot.rotation.y = Math.atan2(dx, dz);
         }
 
-        const animate = () => {
+        const anim = () => {
             const elapsed = Date.now() - startTime;
             const t = Math.min(1, elapsed / duration);
-            // Smooth easing
             const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 
             robot.position.x = startX + (targetX - startX) * eased;
             robot.position.z = startZ + (targetZ - startZ) * eased;
 
-            // Bobbing motion while moving, centered on table height
             if (t < 1) {
                 robot.position.y = baseY + Math.sin(elapsed * 0.015) * 0.003;
-                requestAnimationFrame(animate);
+                requestAnimationFrame(anim);
             } else {
                 robot.position.y = baseY;
             }
         };
-        animate();
+        anim();
     }
+
+    // ---- Item position ----
 
     updateItemPosition(itemId, position) {
         const item = this.items[itemId];
-        if (item) {
-            item.position.set(position[0], position[1], position[2]);
-        }
+        if (!item) return;
+
+        // Don't move the item via backend coords if it's visually held by a robot
+        // (we'll position it at the gripper in the animate loop)
+        if (item.userData.isHeld) return;
+
+        item.position.set(position[0], position[1], position[2]);
+        item.userData.originalY = position[1];
     }
+
+    // ---- Arm animation for pick/place ----
+
+    animateArmPick(robotId, itemId) {
+        const robot = this.robots[robotId];
+        if (!robot) return;
+
+        // Face the table (toward -z)
+        robot.rotation.y = Math.PI;
+
+        const ud = robot.userData;
+        ud.armState = 'reaching';
+        ud.armAnimStart = this.clock.getElapsedTime();
+        ud.heldItemId = itemId;
+
+        // Mark item as held so updateItemPosition doesn't override
+        const item = this.items[itemId];
+        if (item) {
+            item.userData.isHeld = true;
+        }
+
+        // Track in our held map
+        this.heldItems[robotId] = itemId;
+    }
+
+    animateArmPlace(robotId) {
+        const robot = this.robots[robotId];
+        if (!robot) return;
+
+        // Face the table (toward -z)
+        robot.rotation.y = Math.PI;
+
+        const ud = robot.userData;
+        ud.armState = 'placing';
+        ud.armAnimStart = this.clock.getElapsedTime();
+
+        // After placing animation completes, item will be released in animate loop
+    }
+
+    _releaseItem(robotId) {
+        const robot = this.robots[robotId];
+        if (!robot) return;
+
+        const ud = robot.userData;
+        const itemId = ud.heldItemId;
+        if (itemId && this.items[itemId]) {
+            this.items[itemId].userData.isHeld = false;
+            this.items[itemId].userData.originalY = this.items[itemId].position.y;
+        }
+        ud.heldItemId = null;
+        ud.armState = 'idle';
+        delete this.heldItems[robotId];
+    }
+
+    // ---- Highlight / particles ----
 
     highlightRobot(robotId, highlight = true) {
         const robot = this.robots[robotId];
         if (robot) {
             robot.userData.isHighlighted = highlight;
-            const { accentMat, indicatorMat, indicator } = robot.userData;
+            const { accentMat, indicatorMat } = robot.userData;
 
             if (highlight) {
                 accentMat.emissiveIntensity = 0.8;
                 indicatorMat.color.setHex(0x00ffff);
-                robot.scale.set(1.65, 1.65, 1.65); // Slightly bigger than base 1.5
-
-                // Create particle burst
+                robot.scale.set(ROBOT_SCALE * 1.08, ROBOT_SCALE * 1.08, ROBOT_SCALE * 1.08);
                 this.createParticleBurst(robot.position, robot.userData.color);
             } else {
                 accentMat.emissiveIntensity = 0.3;
                 indicatorMat.color.setHex(0x00ff00);
-                robot.scale.set(1.5, 1.5, 1.5); // Back to base scale
+                robot.scale.set(ROBOT_SCALE, ROBOT_SCALE, ROBOT_SCALE);
             }
         }
     }
@@ -624,7 +712,7 @@ class SwarmVisualizer {
             });
             const particle = new THREE.Mesh(geom, mat);
             particle.position.copy(position);
-            particle.position.y += 0.1;
+            particle.position.y += 0.15;
 
             const angle = (i / particleCount) * Math.PI * 2;
             particle.userData = {
@@ -651,24 +739,26 @@ class SwarmVisualizer {
         }
     }
 
+    // ---- Reset ----
+
     reset() {
-        const TABLE_HEIGHT = 0.25;
         const initialPositions = {
-            picker: { x: 0.05, y: TABLE_HEIGHT, z: -0.15 },
-            packer: { x: 0.05, y: TABLE_HEIGHT, z: 0.0 },
-            transport: { x: 0.05, y: TABLE_HEIGHT, z: 0.15 }
+            picker: { x: 0.2, y: 0, z: 0.35 },
+            packer: { x: 0.6, y: 0, z: 0.35 },
+            transport: { x: 1.0, y: 0, z: 0.35 }
         };
 
         for (const [id, pos] of Object.entries(initialPositions)) {
             if (this.robots[id]) {
                 this.robots[id].position.set(pos.x, pos.y, pos.z);
                 this.robots[id].rotation.y = 0;
-                this.robots[id].scale.set(1.5, 1.5, 1.5);
+                this.robots[id].scale.set(ROBOT_SCALE, ROBOT_SCALE, ROBOT_SCALE);
+                this.robots[id].userData.armState = 'idle';
+                this.robots[id].userData.heldItemId = null;
                 this.highlightRobot(id, false);
             }
         }
 
-        const TABLE_TOP = TABLE_HEIGHT + 0.015 + 0.016;
         const initialItemPositions = {
             red_cube: { x: 0.15, y: TABLE_TOP, z: -0.1 },
             blue_cube: { x: 0.20, y: TABLE_TOP, z: 0.0 },
@@ -678,13 +768,19 @@ class SwarmVisualizer {
         for (const [id, pos] of Object.entries(initialItemPositions)) {
             if (this.items[id]) {
                 this.items[id].position.set(pos.x, pos.y, pos.z);
+                this.items[id].userData.isHeld = false;
+                this.items[id].userData.originalY = pos.y;
             }
         }
+
+        this.heldItems = {};
 
         // Clear particles
         this.particles.forEach(p => this.scene.remove(p));
         this.particles = [];
     }
+
+    // ---- Main animation loop ----
 
     animate() {
         this.animationId = requestAnimationFrame(() => this.animate());
@@ -699,11 +795,99 @@ class SwarmVisualizer {
 
         // Animate robots
         for (const [id, robot] of Object.entries(this.robots)) {
-            const { arm, eye, isHighlighted, bobOffset } = robot.userData;
+            const ud = robot.userData;
+            const { arm, fingers, eye, isHighlighted, bobOffset, armState, armAnimStart } = ud;
 
-            // Subtle arm movement
             if (arm) {
-                arm.rotation.z = Math.sin(time * 2 + bobOffset) * 0.1;
+                const animElapsed = time - (armAnimStart || 0);
+
+                // Arm now extends in -z (toward table). rotation.x pitches it:
+                // rotation.x > 0 → arm tips downward toward table
+                // rotation.x < 0 → arm tips upward away from table
+                if (armState === 'idle') {
+                    // Subtle idle sway
+                    arm.rotation.x = Math.sin(time * 2 + bobOffset) * 0.05;
+                    // Fingers open
+                    if (fingers) {
+                        fingers[0].position.x = -0.005;
+                        fingers[1].position.x = 0.005;
+                    }
+                } else if (armState === 'reaching') {
+                    // Phase 1 (0-0.5s): arm reaches down toward table surface
+                    // Phase 2 (0.5-0.8s): fingers close (grip)
+                    // Phase 3 (0.8-1.2s): arm lifts back to carry position
+                    if (animElapsed < 0.5) {
+                        const t = animElapsed / 0.5;
+                        arm.rotation.x = 0.4 * t; // pitch down toward table
+                    } else if (animElapsed < 0.8) {
+                        arm.rotation.x = 0.4;
+                        // Close fingers
+                        if (fingers) {
+                            const t = (animElapsed - 0.5) / 0.3;
+                            fingers[0].position.x = -0.005 + 0.003 * t;
+                            fingers[1].position.x = 0.005 - 0.003 * t;
+                        }
+                    } else if (animElapsed < 1.2) {
+                        const t = (animElapsed - 0.8) / 0.4;
+                        arm.rotation.x = 0.4 - 0.5 * t; // lift to carry position (-0.1)
+                        if (fingers) {
+                            fingers[0].position.x = -0.002;
+                            fingers[1].position.x = 0.002;
+                        }
+                    } else {
+                        // Done reaching → carrying
+                        arm.rotation.x = -0.1;
+                        ud.armState = 'carrying';
+                        if (fingers) {
+                            fingers[0].position.x = -0.002;
+                            fingers[1].position.x = 0.002;
+                        }
+                    }
+                } else if (armState === 'carrying') {
+                    // Hold item, slight bob
+                    arm.rotation.x = -0.1 + Math.sin(time * 3) * 0.02;
+                    if (fingers) {
+                        fingers[0].position.x = -0.002;
+                        fingers[1].position.x = 0.002;
+                    }
+                } else if (armState === 'placing') {
+                    // Phase 1 (0-0.5s): arm reaches down to table
+                    // Phase 2 (0.5-0.8s): fingers open
+                    // Phase 3 (0.8-1.2s): arm returns to idle
+                    if (animElapsed < 0.5) {
+                        const t = animElapsed / 0.5;
+                        arm.rotation.x = -0.1 + 0.5 * t; // pitch down to table (0.4)
+                    } else if (animElapsed < 0.8) {
+                        arm.rotation.x = 0.4;
+                        // Open fingers
+                        if (fingers) {
+                            const t = (animElapsed - 0.5) / 0.3;
+                            fingers[0].position.x = -0.002 - 0.003 * t;
+                            fingers[1].position.x = 0.002 + 0.003 * t;
+                        }
+                    } else if (animElapsed < 1.2) {
+                        const t = (animElapsed - 0.8) / 0.4;
+                        arm.rotation.x = 0.4 - 0.4 * t; // return to idle (0)
+                        if (fingers) {
+                            fingers[0].position.x = -0.005;
+                            fingers[1].position.x = 0.005;
+                        }
+                    } else {
+                        // Done placing → release item and go idle
+                        this._releaseItem(id);
+                    }
+                }
+            }
+
+            // Position held item at gripper tip
+            if (ud.heldItemId && this.items[ud.heldItemId]) {
+                const item = this.items[ud.heldItemId];
+                // Gripper tip is at local (0, 0, -0.07) in the arm group
+                // Use getWorldPosition + manual offset based on arm rotation
+                const gripperLocal = new THREE.Vector3(0, 0, -0.07);
+                arm.localToWorld(gripperLocal);
+                item.position.copy(gripperLocal);
+                item.rotation.y = time * 0.5;
             }
 
             // Eye glow pulse when highlighted
@@ -712,9 +896,10 @@ class SwarmVisualizer {
             }
         }
 
-        // Animate items (subtle float)
+        // Animate items (subtle float) — only if not held
         for (const [id, item] of Object.entries(this.items)) {
-            const baseY = item.userData.originalY || 0.281;
+            if (item.userData.isHeld) continue;
+            const baseY = item.userData.originalY || TABLE_TOP;
             item.position.y = baseY + Math.sin(time * 2) * 0.002;
             item.rotation.y = time * 0.5;
         }
@@ -791,7 +976,7 @@ class ChatUI {
             actionBadge.className = `chat-action action-${action.type}`;
             actionBadge.textContent = action.type.toUpperCase();
             if (action.target) {
-                actionBadge.textContent += ` → ${action.target}`;
+                actionBadge.textContent += ` \u2192 ${action.target}`;
             }
             body.appendChild(document.createElement('br'));
             body.appendChild(actionBadge);
@@ -979,9 +1164,18 @@ class SwarmMindApp {
 
                 document.getElementById('messageCount').textContent = this.chatUI.messageCount;
 
-                if (data.action && data.action.target) {
-                    this.visualizer.highlightZone(data.action.target, true);
-                    setTimeout(() => this.visualizer.highlightZone(data.action.target, false), 1000);
+                // Trigger arm animations based on action type
+                if (data.action) {
+                    if (data.action.type === 'pick' && data.action.target) {
+                        this.visualizer.animateArmPick(data.robot_id, data.action.target);
+                    } else if (data.action.type === 'place') {
+                        this.visualizer.animateArmPlace(data.robot_id);
+                    }
+
+                    if (data.action.target) {
+                        this.visualizer.highlightZone(data.action.target, true);
+                        setTimeout(() => this.visualizer.highlightZone(data.action.target, false), 1000);
+                    }
                 }
                 break;
 

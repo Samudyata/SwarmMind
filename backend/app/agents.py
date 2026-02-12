@@ -102,7 +102,8 @@ class WorldState:
 
 def create_robot_fleet() -> Dict[str, RobotAgent]:
     """Create the default fleet of 3 specialized robots"""
-    # Robots start at table height (0.25) near the items shelf table (x=0.2)
+    # Robots start on the ground (y=0) IN FRONT of their respective tables (z=0.35)
+    # Tables are at z=0 with depth ±0.21, so z=0.35 is clearly in front
     return {
         "picker": RobotAgent(
             id="picker",
@@ -110,7 +111,7 @@ def create_robot_fleet() -> Dict[str, RobotAgent]:
             role="I pick items from shelves and hand them off to other robots. I'm fast and precise at grabbing things.",
             color="#ff6600",
             capabilities=["pick", "move", "handoff"],
-            position=(0.05, 0.25, -0.15)
+            position=(0.2, 0.0, 0.35)
         ),
         "packer": RobotAgent(
             id="packer",
@@ -118,7 +119,7 @@ def create_robot_fleet() -> Dict[str, RobotAgent]:
             role="I receive items and pack them for shipping. I can also pick items if needed. I'm good at organizing.",
             color="#3366ff",
             capabilities=["pick", "pack", "move", "receive"],
-            position=(0.05, 0.25, 0.0)
+            position=(0.6, 0.0, 0.35)
         ),
         "transport": RobotAgent(
             id="transport",
@@ -126,7 +127,7 @@ def create_robot_fleet() -> Dict[str, RobotAgent]:
             role="I move packed items to the shipping zone. I can carry multiple items. I'm strong but slower.",
             color="#33cc33",
             capabilities=["carry", "move", "deliver"],
-            position=(0.05, 0.25, 0.15)
+            position=(1.0, 0.0, 0.35)
         )
     }
 
