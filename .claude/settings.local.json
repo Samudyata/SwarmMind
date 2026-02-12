@@ -1,0 +1,35 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(.envs/robotics-py311/bin/pip install mujoco)",
+      "Bash(.envs/robotics-py311/bin/pip install fastapi uvicorn pydantic python-dotenv google-generativeai websockets httpx)",
+      "mcp__playwright__browser_navigate",
+      "mcp__playwright__browser_click",
+      "mcp__playwright__browser_type",
+      "mcp__playwright__browser_snapshot",
+      "mcp__playwright__browser_run_code",
+      "Bash(curl:*)",
+      "mcp__playwright__browser_take_screenshot",
+      "mcp__playwright__browser_console_messages",
+      "Bash(node --check:*)",
+      "Bash(docker-compose build:*)",
+      "Bash(docker-compose up:*)",
+      "Bash(python3:*)",
+      "Bash(docker-compose down:*)",
+      "WebSearch",
+      "Bash(source:*)",
+      "Bash(timeout:*)",
+      "Bash(pkill:*)",
+      "mcp__playwright__browser_handle_dialog",
+      "Bash(conda:*)",
+      "Bash(where:*)",
+      "Bash(/c/Users/sudar/anaconda3/python.exe:*)",
+      "Bash(gh auth status:*)",
+      "Bash(gh auth login:*)",
+      "Bash(gh api:*)",
+      "Bash(taskkill:*)",
+      "Bash(git init:*)",
+      "Bash(git add:*)"
+    ]
+  }
+}

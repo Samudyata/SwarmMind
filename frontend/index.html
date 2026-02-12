@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SwarmMind - Multi-Robot Negotiation</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>SwarmMind</h1>
+            <p class="subtitle">Autonomous Robot Negotiation Through AI Dialogue</p>
+            <div class="badges">
+                <span class="badge vultr">Vultr Backend</span>
+                <span class="badge gemini">Gemini AI</span>
+                <span class="badge swarm">Multi-Agent</span>
+            </div>
+        </header>
+
+        <main class="split-layout">
+            <!-- Left Panel: Goal + Chat -->
+            <div class="left-panel">
+                <section class="goal-input">
+                    <h2>Team Goal</h2>
+                    <div class="goal-form">
+                        <input type="text" id="goalInput"
+                               placeholder="e.g., Move all items to shipping zone"
+                               value="Move all items to the shipping zone">
+                        <div class="button-group">
+                            <button id="startBtn" class="btn primary">Start Swarm</button>
+                            <button id="resetBtn" class="btn secondary">Reset</button>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="robot-chat">
+                    <h2>Robot Negotiation</h2>
+                    <div id="chatLog" class="chat-container">
+                        <div class="chat-placeholder">
+                            Robots will negotiate here...
+                        </div>
+                    </div>
+                </section>
+
+                <section class="fleet-status">
+                    <h2>Fleet Status</h2>
+                    <div class="robot-grid">
+                        <div class="robot-card" data-robot="picker">
+                            <div class="robot-avatar" style="background: #ff6600;">P</div>
+                            <div class="robot-info">
+                                <div class="robot-name">Picker</div>
+                                <div class="robot-status">Idle</div>
+                            </div>
+                            <div class="robot-held">-</div>
+                        </div>
+                        <div class="robot-card" data-robot="packer">
+                            <div class="robot-avatar" style="background: #3366ff;">B</div>
+                            <div class="robot-info">
+                                <div class="robot-name">Packer</div>
+                                <div class="robot-status">Idle</div>
+                            </div>
+                            <div class="robot-held">-</div>
+                        </div>
+                        <div class="robot-card" data-robot="transport">
+                            <div class="robot-avatar" style="background: #33cc33;">T</div>
+                            <div class="robot-info">
+                                <div class="robot-name">Transport</div>
+                                <div class="robot-status">Idle</div>
+                            </div>
+                            <div class="robot-held">-</div>
+                        </div>
+                    </div>
+                </section>
+            </div>
+
+            <!-- Right Panel: 3D Visualization -->
+            <div class="right-panel">
+                <section class="simulation-3d">
+                    <h2>Warehouse Simulation</h2>
+                    <div id="simulationCanvas" class="canvas-container">
+                        <canvas id="robotCanvas"></canvas>
+                    </div>
+                    <div class="sim-legend">
+                        <span><span class="dot" style="background:#ff6600"></span> Picker</span>
+                        <span><span class="dot" style="background:#3366ff"></span> Packer</span>
+                        <span><span class="dot" style="background:#33cc33"></span> Transport</span>
+                    </div>
+                </section>
+
+                <section class="metrics-panel">
+                    <h3>Coordination Metrics</h3>
+                    <div class="metrics-grid">
+                        <div class="metric">
+                            <span class="metric-value" id="roundCount">0</span>
+                            <span class="metric-label">Rounds</span>
+                        </div>
+                        <div class="metric">
+                            <span class="metric-value" id="messageCount">0</span>
+                            <span class="metric-label">Messages</span>
+                        </div>
+                        <div class="metric">
+                            <span class="metric-value" id="itemsMoved">0</span>
+                            <span class="metric-label">Items Moved</span>
+                        </div>
+                        <div class="metric">
+                            <span class="metric-value" id="goalStatus">Pending</span>
+                            <span class="metric-label">Goal Status</span>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        </main>
+
+        <footer>
+            <p>Track 3: Robotic Interaction and Task Execution | Launch & Fund Your Own Startup Hackathon</p>
+            <p class="tech-stack">Gemini AI + Multi-Agent Systems + Vultr Cloud</p>
+        </footer>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>
